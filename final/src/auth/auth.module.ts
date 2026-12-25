@@ -19,7 +19,7 @@ import { BlacklistGuard } from './blacklist.guard'; // Add this line
       JwtModule.registerAsync({
         inject: [ConfigService],
         useFactory: async (configService: ConfigService) => ({
-            secret: configService.get<string>('JWT_SECRET'),
+            secret: configService.getOrThrow<string>('JWT_SECRET'),
             signOptions: { expiresIn: '1h' },
         }),
     }),
@@ -36,22 +36,3 @@ import { BlacklistGuard } from './blacklist.guard'; // Add this line
   exports: [AuthService],
 })
 export class AuthModule {}
-
-
-// @Module({
-//   imports: [
-//       PassportModule,
-//       JwtModule.registerAsync({
-//           inject: [ConfigService],
-//           useFactory: async (configService: ConfigService) => ({
-//               secret: configService.get<string>('JWT_SECRET'),
-//               signOptions: { expiresIn: '1h' },
-//           }),
-//       }),
-//       SequelizeModule.forFeature([User, Role, TokenBlacklist]),
-//   ],
-//   controllers: [AuthController],
-//   providers: [AuthService, JwtStrategy, RolesGuard],
-//   exports: [AuthService],
-// })
-// export class AuthModule {}

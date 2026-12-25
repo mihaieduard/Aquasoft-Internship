@@ -1,8 +1,9 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, Query, UseGuards, Request } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Param, Body, Query, UseGuards, Request, ParseIntPipe, BadRequestException } from '@nestjs/common';
 import { BlacklistGuard } from '../auth/blacklist.guard'; // Import BlacklistGuard
 import { HotelsService } from './hotels.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'; // Import this if you're implementing JWT authentication
 import { CreateHotelDto } from './dto/create-hotel.dto';
+import { UpdateHotelDto } from './dto/update-hotel.dto';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Role } from '../auth/roles.enum';
 import { RolesGuard } from 'src/auth/roles.gurad';
@@ -14,24 +15,9 @@ export class HotelsController {
   @Get()
   @UseGuards(JwtAuthGuard, BlacklistGuard) // Use this line if you want this route to be protected
   getAllHotels() {
-    console.log('Getting all hotels');
     return this.hotelsService.findAll();
   }
   
-  // @Get('nearby-offers')
-  // getBestOffersFromNearbyHotels(
-  //   @Query('airportId') airportId: string, // String to handle raw query param
-  //   @Query('radius') radius: string,
-  // ) {
-  //   const airportIdNum = parseInt(airportId, 10);
-  //   const radiusNum = parseInt(radius, 10);
-
-  //   if (isNaN(airportIdNum) || isNaN(radiusNum)) {
-  //     throw new Error('Invalid query parameters. Both airportId and radius must be numbers.');
-  //   }
-
-  //   return this.hotelsService.findBestOffersNearAirport(airportIdNum, radiusNum);
-  // }
   @Get('nearby-offers')
   getBestOffersFromNearbyHotels(
     @Query('airportId') airportId: string, // String to handle raw query param
@@ -41,7 +27,7 @@ export class HotelsController {
     const radiusNum = parseInt(radius, 10);
 
     if (isNaN(airportIdNum) || isNaN(radiusNum)) {
-      throw new Error('Invalid query parameters. Both airportId and radius must be numbers.');
+      throw new BadRequestException('Invalid query parameters. Both airportId and radius must be numbers.');
     }
 
     const maxScore = 1000; // Example value for maxScore
@@ -58,24 +44,22 @@ export class HotelsController {
   @Post()
   @UseGuards(JwtAuthGuard, RolesGuard, BlacklistGuard)
   @Roles(Role.ADMINISTRATOR, Role.HOTEL_MANAGER, Role.GROUP_MANAGER, Role.DATA_OPERATOR)
-  createHotel(@Body() createDto: CreateHotelDto) {
-    return this.hotelsService.create(createDto);
+  createHotel(@Body() createDto: CreateHotelDto, @Request() req) {
+    return this.hotelsService.create(createDto, req.user);
   }
 
   @Patch(':id')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard, BlacklistGuard)
   @Roles(Role.ADMINISTRATOR, Role.HOTEL_MANAGER, Role.GROUP_MANAGER)
-  updateHotel(@Param('id') id: number, @Body() updateDto: any, @Request() req) {
+  updateHotel(@Param('id', ParseIntPipe) id: number, @Body() updateDto: UpdateHotelDto, @Request() req) {
     const userId = req.user.sub;
-    console.log('User ID:', userId);
-
     return this.hotelsService.update(id, updateDto, req.user, userId);
   }
 
   @Delete(':id')
   @Roles(Role.ADMINISTRATOR, Role.HOTEL_MANAGER, Role.GROUP_MANAGER)
   @UseGuards(JwtAuthGuard, RolesGuard, BlacklistGuard)
-  deleteHotel(@Param('id') id: number, @Request() req) {
+  deleteHotel(@Param('id', ParseIntPipe) id: number, @Request() req) {
     const userId = req.user.sub;
     return this.hotelsService.remove(id, req.user, userId);
   }  

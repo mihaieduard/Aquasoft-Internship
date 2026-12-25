@@ -10,6 +10,7 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/sequelize';
 import { User } from '../entities/user.entity';
 import * as bcrypt from 'bcrypt';
+import { createHash } from 'crypto';
 import { Role } from  '../entities/roles.entity';
 import { TokenBlacklist } from '../entities/token-blacklist.entity';
 
@@ -33,9 +34,9 @@ export class AuthService {
     const decoded = this.jwtService.decode(token);
     const expiresAt = new Date(decoded['exp'] * 1000);
 
-    // Add token to blacklist
+    // Store a hash: a JWT can be longer than the VARCHAR(255) column
     await this.tokenBlacklistModel.create({
-      token,
+      token: this.hashToken(token),
       expiresAt,
     });
 
@@ -44,9 +45,13 @@ export class AuthService {
 
   async isTokenBlacklisted(token: string): Promise<boolean> {
     const blacklistedToken = await this.tokenBlacklistModel.findOne({
-      where: { token }
+      where: { token: this.hashToken(token) }
     });
     return !!blacklistedToken;
+  }
+
+  private hashToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
   }
 
   async validateUser(email: string, password: string): Promise<any> {
@@ -58,27 +63,21 @@ export class AuthService {
         }]
     });
 
-    console.log('User with role:', JSON.stringify(user, null, 2)); // Add this debug line
-
-    if (!user) {
-        throw new UnauthorizedException('Invalid email');
+    // Same message in both cases, so the response does not reveal which emails exist
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+        throw new UnauthorizedException('Invalid email or password');
     }
 
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-
-    if (!isPasswordValid) {
-        throw new UnauthorizedException('Invalid password');
-    }
-
-    const { password: _, ...result } = user.toJSON();
-    console.log('Result after password removal:', JSON.stringify(result, null, 2)); // Add this debug line
-    return result;
+    return user.toJSON(); // User.toJSON() leaves the password out
 }
 async generateToken(user: any): Promise<string> {
     const payload = {
         email: user.email,
         sub: user.id,
-        role: user.role  // Since we're now passing the role name directly
+        firstName: user.firstName,
+        lastName: user.lastName,
+        role: user.role?.RoleName,
+        RoleId: user.RoleId
     };
     return this.jwtService.sign(payload);
 }
@@ -86,19 +85,9 @@ async generateToken(user: any): Promise<string> {
 async login(loginDto: LoginDto) {
     const user = await this.validateUser(loginDto.email, loginDto.password);
     
-    const payload = {
-        email: user.email,
-        sub: user.id,
-        firstName: user.firstName,
-        lastName: user.lastName,
-        role: user.role.RoleName,  // Include role name
-        RoleId: user.RoleId       // Add this line - include RoleId
-    };
-    
     return {
-      
         user,
-        access_token: await this.jwtService.sign(payload), // Sign directly instead of calling generateToken
+        access_token: await this.generateToken(user),
     };
 }
   // auth/auth.service.ts
@@ -112,25 +101,15 @@ async login(loginDto: LoginDto) {
       throw new ConflictException('User with this email already exists');
     }
 
-    // Create new user - let the @BeforeCreate hook handle the password hashing
-    console.log('Register DTO:', registerDto);
-    const user = await this.userModel.create({ ...registerDto, RoleId: 3 });
-
-    // Generate token
-    const payload = {
-      email: user.email,
-      sub: user.id,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      RoleId: 3,
-    };
-
-    // Remove password from response
-    const { password, ...userWithoutPassword } = user.toJSON();
+    // Pick the fields explicitly: a new account is always a Traveler.
+    // The @BeforeSave hook hashes the password.
+    const { firstName, lastName, email, password } = registerDto;
+    const created = await this.userModel.create({ firstName, lastName, email, password, RoleId: 3 });
+    const user = await this.userModel.findByPk(created.id, { include: [Role] });
 
     return {
-      user: userWithoutPassword,
-      access_token: await this.generateToken(payload),
+      user: user.toJSON(),
+      access_token: await this.generateToken(user),
     };
   }
   getRoles() {

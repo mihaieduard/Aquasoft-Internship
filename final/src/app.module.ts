@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { SequelizeModule } from '@nestjs/sequelize';
 import { UserModule } from './user/user.module';
 import { AuthModule } from './auth/auth.module';
@@ -21,17 +21,19 @@ import { HotelManagerModule } from './hotel-manager/hotel-manager.module';
     ConfigModule.forRoot({
       isGlobal: true, // Makes the config available throughout
     }), // Add this
-    SequelizeModule.forRoot({
-      dialect: 'mysql',
-      host: 'localhost',
-      port: 3306,
-      username: 'root',
-      password: '458900',
-      database: 'hotels',
-      autoLoadModels: true,
-      synchronize: true,
-      models: [User, Role, Airport, PriceOffer, City, Hotel, HotelGroup, Region, Zone]
-      ,
+    SequelizeModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        dialect: 'mysql',
+        host: config.get<string>('DB_HOST', 'localhost'),
+        port: Number(config.get('DB_PORT', 3306)),
+        username: config.getOrThrow<string>('DB_USER'),
+        password: config.getOrThrow<string>('DB_PASSWORD'),
+        database: config.get<string>('DB_NAME', 'hotels'),
+        autoLoadModels: true,
+        synchronize: true,
+        models: [User, Role, Airport, PriceOffer, City, Hotel, HotelGroup, Region, Zone],
+      }),
     }),
 
     UserModule,

@@ -1,6 +1,5 @@
 // auth/dto/register.dto.ts
-import { IsEmail, IsString, MinLength, IsUrl, IsOptional } from 'class-validator';
-import { Transform } from 'class-transformer';
+import { IsEmail, IsString, MinLength } from 'class-validator';
 
 export class RegisterDto {
     @IsString()
@@ -13,10 +12,6 @@ export class RegisterDto {
     email: string;
 
     @IsString()
-    @MinLength(3)
+    @MinLength(8)
     password: string;
-
-    @IsOptional()
-    @Transform(({ value }) => value ?? 3) // Use 1 if value is null or undefined
-    RoleId: number;
 }

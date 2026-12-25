@@ -6,9 +6,10 @@ import {
   Put,
   Body,
   Delete,
-  Request,
+  ParseIntPipe,
 } from '@nestjs/common';
 import { AdminService } from './admin.service';
+import { UpdateUserDto } from './dto/update-user.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard'; // Import this if you're implementing JWT authentication
 import { BlacklistGuard } from '../auth/blacklist.guard'; // Import BlacklistGuard
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -23,28 +24,27 @@ export class AdminController {
   @UseGuards(JwtAuthGuard, BlacklistGuard, RolesGuard)
   @Roles(Role.ADMINISTRATOR)
   async getAdmins() {
-    console.log('Getting all admins');
     return this.adminService.getUsers();
   }
 
   @Get(':firstname')
   @UseGuards(JwtAuthGuard, BlacklistGuard, RolesGuard)
   @Roles(Role.ADMINISTRATOR)
-  getHotelByFirstName(@Param('firstname') firstname: string, @Request() req) {
+  getHotelByFirstName(@Param('firstname') firstname: string) {
     return this.adminService.findOneByFirstName(firstname);
   }
 
   @Put(':id')
   @UseGuards(JwtAuthGuard, BlacklistGuard, RolesGuard)
   @Roles(Role.ADMINISTRATOR)
-  updateHotel(@Param('id') id: number, @Body() updateDto: any) {
+  updateUser(@Param('id', ParseIntPipe) id: number, @Body() updateDto: UpdateUserDto) {
     return this.adminService.update(id, updateDto);
   }
 
   @Delete(':id')
   @Roles(Role.ADMINISTRATOR)
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  deleteHotel(@Param('id') id: number) {
+  @UseGuards(JwtAuthGuard, BlacklistGuard, RolesGuard)
+  deleteUser(@Param('id', ParseIntPipe) id: number) {
     return this.adminService.remove(id);
   }
 }

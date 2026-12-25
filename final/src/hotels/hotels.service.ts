@@ -1,11 +1,12 @@
-import { BadRequestException, Injectable, NotFoundException, ValidationPipe } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
 import { Sequelize } from 'sequelize-typescript'; // Import Sequelize
 import { Hotel } from '../entities/hotel.entity';
 import { Airport } from '../entities/airports.entity';
 import { PriceOffer } from '../entities/priceOffer.entity';
-import { User } from 'src/entities/user.entity';
-import { RequestHeader } from './pipes/request=header'; // Ensure this module exists or remove if not needed
+import { Role } from '../auth/roles.enum';
+import { CreateHotelDto } from './dto/create-hotel.dto';
+import { UpdateHotelDto } from './dto/update-hotel.dto';
 
 @Injectable()
 export class HotelsService {
@@ -27,69 +28,48 @@ export class HotelsService {
     return hotel;
   }
 
-  async create(createDto: any): Promise<Hotel> {
-    return this.hotelModel.create(createDto);
+  async create(createDto: CreateHotelDto, user: any): Promise<Hotel> {
+    const values = this.withoutOwnerFields(createDto, user);
+
+    // A manager who creates a hotel becomes its owner
+    if (user.role === Role.HOTEL_MANAGER) values.ManagerId = user.sub;
+    if (user.role === Role.GROUP_MANAGER) values.ManagerGroupId = user.sub;
+
+    return this.hotelModel.create(values as any);
   }
 
-  async update(
-    id: number,
-    updateDto: any,
-    user,
-    userId: number,
-): Promise<[number, Hotel[]]> {
-    const hotel = await this.hotelModel.findOne({ where: { HotelID: id } });
+  async update(id: number, updateDto: UpdateHotelDto, user: any, userId: number): Promise<Hotel> {
+    const hotel = await this.findOwnedHotel(id, user, userId);
+    return hotel.update(this.withoutOwnerFields(updateDto, user));
+  }
 
+  async remove(id: number, user: any, userId: number): Promise<void> {
+    const hotel = await this.findOwnedHotel(id, user, userId);
+    await hotel.destroy();
+  }
+
+  // Managers can only change their own hotels. The route guards limit which roles get here.
+  private async findOwnedHotel(id: number, user: any, userId: number): Promise<Hotel> {
+    const hotel = await this.hotelModel.findByPk(id);
     if (!hotel) {
-        throw new NotFoundException(`Hotel with ID ${id} not found`);
-    }
-
-    // Check if the user is authorized to update the hotel
-    if (user.RoleId === 1 && hotel.ManagerId !== userId) {
-        throw new BadRequestException(`You are not authorized to update this hotel`);
-    }
-
-    if (user.RoleId === 2 && hotel.ManagerGroupId !== userId) {
-        throw new BadRequestException(`You are not authorized to update this hotel`);
-    }
-
-    // Proceed with the update
-    const [affectedRows, updatedHotels] = await this.hotelModel.update(updateDto, {
-        where: { HotelID: id },
-        returning: true,
-    });
-
-    if (affectedRows === 0) {
-        throw new BadRequestException(`Failed to update the hotel`);
-    }
-
-    return [affectedRows, updatedHotels];
-}
-
-  
-
-
-  async remove(id: number, user:User, userId): Promise<void> {
-    if (user.RoleId == 1) {
-      const hotel = await this.hotelModel.findOne({ where: { HotelID: id } });
-      console.log(userId);
-      if (hotel.ManagerId !== userId) {
-        // throw new NotFoundException(`Hotel with ID ${id} not found`);
-        throw new BadRequestException(`You are not authorized to delete this hotel`);
-      }
-    } else if (user.RoleId == 2) {
-      const hotel = await this.hotelModel.findOne({ where: { HotelID: id } });
-      if (hotel.ManagerGroupId !== userId) {
-        // throw new NotFoundException(`Hotel with ID ${id} not found`);
-        throw new BadRequestException(`You are not authorized to delete this hotel`);
-      }
-    } else if (user.RoleId == 4) {
-      // Add any specific logic for RoleId 4 if needed
-    }
-    const result = await this.hotelModel.destroy({ where: { HotelID: id } });
-    if (result === 0) {
       throw new NotFoundException(`Hotel with ID ${id} not found`);
     }
-    
+
+    const notOwner =
+      (user.role === Role.HOTEL_MANAGER && hotel.ManagerId !== userId) ||
+      (user.role === Role.GROUP_MANAGER && hotel.ManagerGroupId !== userId);
+    if (notOwner) {
+      throw new ForbiddenException('You are not authorized to change this hotel');
+    }
+    return hotel;
+  }
+
+  // A hotel manager cannot reassign a hotel; a group manager can only change its hotel manager
+  private withoutOwnerFields(dto: UpdateHotelDto, user: any): Partial<UpdateHotelDto> {
+    const values = { ...dto };
+    if (user.role === Role.HOTEL_MANAGER) delete values.ManagerId;
+    if (user.role === Role.HOTEL_MANAGER || user.role === Role.GROUP_MANAGER) delete values.ManagerGroupId;
+    return values;
   }
 
   async findBestOffersNearAirport(airportId: number, radius: number, maxScore: number, p1: number = 0.5, p2: number = 0.5): Promise<any> {

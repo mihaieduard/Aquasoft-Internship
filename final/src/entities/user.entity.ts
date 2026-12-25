@@ -1,4 +1,4 @@
-import { Table, HasMany, Column, Model, BeforeCreate, DataType, PrimaryKey, AutoIncrement, CreatedAt, BelongsTo, ForeignKey } from 'sequelize-typescript';
+import { Table, HasMany, Column, Model, BeforeSave, DataType, PrimaryKey, AutoIncrement, CreatedAt, BelongsTo, ForeignKey } from 'sequelize-typescript';
 import { IsEmail } from 'class-validator';
 import * as bcrypt from 'bcrypt';
 import { Role } from './roles.entity';
@@ -23,7 +23,7 @@ export class User extends Model {
 
     @Column({
         type: DataType.STRING,
-        defaultValue: "123"
+        allowNull: false
     })
     password: string;
 
@@ -44,8 +44,17 @@ export class User extends Model {
     @HasMany(() => User)
     subordinates: User[];  // Subordonații acestui utilizator (folosit pentru manageri)
 
-    @BeforeCreate
+    @BeforeSave
     static async hashPassword(instance: User) {
-        instance.password = await bcrypt.hash(instance.password, 8);
+        if (instance.changed('password')) {
+            instance.password = await bcrypt.hash(instance.password, 10);
+        }
+    }
+
+    // Used for every JSON response, so the password hash never leaves the server
+    toJSON(): object {
+        const values = { ...super.toJSON() } as Record<string, unknown>;
+        delete values.password;
+        return values;
     }
 }

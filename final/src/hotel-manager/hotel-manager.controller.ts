@@ -12,8 +12,9 @@ export class HotelManagerController {
     constructor(private readonly hotelManagerService: HotelManagerService) {}
 
     @Get()
+    @UseGuards(JwtAuthGuard, BlacklistGuard, RolesGuard)
+    @Roles(Role.ADMINISTRATOR, Role.GROUP_MANAGER)
     getAllHotelManagers() {
-        console.log('Getting all hotel managers');
         return this.hotelManagerService.findAll();
     }
 
@@ -23,7 +24,6 @@ export class HotelManagerController {
     async getHotels(@Request() req) {
         // First, find the user by email from the token
         const userId = req.user.sub;
-        console.log('Getting hotels for user with email:', userId);
         return this.hotelManagerService.findAllHotelsByUserEmail(userId);
     }
 }
